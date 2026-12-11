@@ -9,6 +9,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AssignmentsModule } from './controllers/assignments/assignments.module';
 import { TasksModule } from './controllers/tasks/tasks.module';
 import { ReferencesModule } from './controllers/references/references.module';
+import { DashboardModule } from './controllers/dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -22,7 +23,8 @@ import { ReferencesModule } from './controllers/references/references.module';
     AuthModule,
     AssignmentsModule,
     TasksModule,
-    ReferencesModule
+    ReferencesModule,
+    DashboardModule
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: JwtAuthGuard }],
