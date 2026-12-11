@@ -6,6 +6,7 @@ import { AppService } from './app.service';
 import { AuthModule } from './controllers/auth/auth.module';
 import { JwtAuthGuard } from './config/guards/jwt-auth.guard';
 import { APP_GUARD } from '@nestjs/core';
+import { AssignmentsModule } from './controllers/assignments/assignments.module';
 
 @Module({
   imports: [
@@ -16,7 +17,8 @@ import { APP_GUARD } from '@nestjs/core';
         uri: config.getOrThrow<string>('MONGODB_URI'),
       }),
     }),
-    AuthModule
+    AuthModule,
+    AssignmentsModule
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: JwtAuthGuard }],
