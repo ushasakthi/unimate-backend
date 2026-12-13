@@ -1,10 +1,20 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { Assignment, AssignmentDocument } from '../../schemas/assignment.schema';
+import {
+  Assignment,
+  AssignmentDocument,
+} from '../../schemas/assignment.schema';
 import { Task, TaskDocument } from '../../schemas/task.schema';
 import { Reference, ReferenceDocument } from '../../schemas/reference.schema';
-import { Attachment, AttachmentDocument } from '../../schemas/attachment.schema';
+import {
+  Attachment,
+  AttachmentDocument,
+} from '../../schemas/attachment.schema';
 import { AssignmentStatus } from '../../config/enums/assignments.enums';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import { UpdateAssignmentDto } from './dto/update-assignment.dto';
@@ -12,19 +22,25 @@ import { QueryAssignmentsDto } from './dto/query-assignments.dto';
 import { UpdateStatusDto } from './dto/update-status.dto';
 
 // Escape regex special characters in user input (e.g. "C++")
-const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegex = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Drop keys that weren't sent, so they don't overwrite saved values
 const stripUndefined = <T extends object>(obj: T): Partial<T> =>
-  Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+  Object.fromEntries(
+    Object.entries(obj).filter(([, v]) => v !== undefined),
+  ) as Partial<T>;
 
 @Injectable()
 export class AssignmentsService {
   constructor(
-    @InjectModel(Assignment.name) private readonly assignmentModel: Model<AssignmentDocument>,
+    @InjectModel(Assignment.name)
+    private readonly assignmentModel: Model<AssignmentDocument>,
     @InjectModel(Task.name) private readonly taskModel: Model<TaskDocument>,
-    @InjectModel(Reference.name) private readonly referenceModel: Model<ReferenceDocument>,
-    @InjectModel(Attachment.name) private readonly attachmentModel: Model<AttachmentDocument>,
+    @InjectModel(Reference.name)
+    private readonly referenceModel: Model<ReferenceDocument>,
+    @InjectModel(Attachment.name)
+    private readonly attachmentModel: Model<AttachmentDocument>,
   ) {}
 
   // GET /assignments?search=&status=&priority=
@@ -38,7 +54,34 @@ export class AssignmentsService {
       q.or([{ title: regex }, { moduleName: regex }]);
     }
 
-    return q.sort({ deadline: 1 }).lean().exec();
+    const assignments = await q.sort({ deadline: 1 }).lean().exec();
+
+    const taskCounts = await this.taskModel.aggregate<{
+      _id: Types.ObjectId;
+      total: number;
+      done: number;
+    }>([
+      { $match: { userId: new Types.ObjectId(userId) } },
+      {
+        $group: {
+          _id: '$assignmentId',
+          total: { $sum: 1 },
+          done: { $sum: { $cond: ['$isDone', 1, 0] } },
+        },
+      },
+    ]);
+
+    const countMap = new Map(taskCounts.map((c) => [c._id.toString(), c]));
+
+    return assignments.map((a) => {
+      const c = countMap.get(a._id.toString());
+
+      return {
+        ...a,
+        totalTasks: c?.total ?? 0,
+        doneTasks: c?.done ?? 0,
+      };
+    });
   }
 
   // GET /assignments/:id – assignment + its tasks, references, attachments
@@ -51,9 +94,21 @@ export class AssignmentsService {
 
     const assignmentId = assignment._id;
     const [tasks, references, attachments] = await Promise.all([
-      this.taskModel.find({ assignmentId }).sort({ sortOrder: 1, createdAt: 1 }).lean().exec(),
-      this.referenceModel.find({ assignmentId }).sort({ createdAt: 1 }).lean().exec(),
-      this.attachmentModel.find({ assignmentId }).sort({ createdAt: -1 }).lean().exec(),
+      this.taskModel
+        .find({ assignmentId })
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .lean()
+        .exec(),
+      this.referenceModel
+        .find({ assignmentId })
+        .sort({ createdAt: 1 })
+        .lean()
+        .exec(),
+      this.attachmentModel
+        .find({ assignmentId })
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec(),
     ]);
 
     return { ...assignment, tasks, references, attachments };
@@ -73,7 +128,11 @@ export class AssignmentsService {
     assignment.set(stripUndefined(dto));
 
     // Check the final combination (new values + saved values)
-    this.checkDates(assignment.startDate, assignment.deadline, assignment.targetFinishDate);
+    this.checkDates(
+      assignment.startDate,
+      assignment.deadline,
+      assignment.targetFinishDate,
+    );
 
     return assignment.save();
   }
@@ -86,8 +145,13 @@ export class AssignmentsService {
       assignment.status = AssignmentStatus.SUBMITTED;
     } else {
       // Not submitted any more → status follows the to-do list again
-      const anyDone = await this.taskModel.exists({ assignmentId: assignment._id, isDone: true });
-      assignment.status = anyDone ? AssignmentStatus.IN_PROGRESS : AssignmentStatus.NOT_STARTED;
+      const anyDone = await this.taskModel.exists({
+        assignmentId: assignment._id,
+        isDone: true,
+      });
+      assignment.status = anyDone
+        ? AssignmentStatus.IN_PROGRESS
+        : AssignmentStatus.NOT_STARTED;
     }
 
     return assignment.save();
@@ -121,12 +185,19 @@ export class AssignmentsService {
     return assignment;
   }
 
-  private checkDates(startDate: Date, deadline: Date, targetFinishDate: Date | null) {
+  private checkDates(
+    startDate: Date,
+    deadline: Date,
+    targetFinishDate: Date | null,
+  ) {
     const errors: string[] = [];
     if (deadline <= startDate) {
       errors.push('deadline must be after startDate');
     }
-    if (targetFinishDate && (targetFinishDate < startDate || targetFinishDate > deadline)) {
+    if (
+      targetFinishDate &&
+      (targetFinishDate < startDate || targetFinishDate > deadline)
+    ) {
       errors.push('targetFinishDate must be between startDate and deadline');
     }
     // Same { message: [...] } shape as ValidationPipe errors
